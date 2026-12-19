@@ -92,4 +92,19 @@ Quem entra com a senha de administrador (`MIRAMAR_SENHA_ADMIN`) vê a aba **Back
 A aba mostra quando foi o último backup e fica em vermelho se passou de 7 dias.
 Cada backup baixado ou restaurado também aparece no Histórico.
 
+### Backup automático no seu computador (Windows)
+
+A pasta `backup-automatico/` tem um programinha que o Windows roda sozinho
+de 3 em 3 dias: ele entra em cada unidade com a senha de administrador e
+salva o backup numa pasta do seu PC.
+
+1. Abra `configuracao.ps1` no Bloco de Notas, preencha a pasta de destino,
+   o endereço e a senha de administrador de cada unidade e salve.
+2. Dê dois cliques em `instalar.bat`. Ele cria a tarefa e já faz o primeiro backup.
+3. Os arquivos ficam em `C:\Backups Miramar\<unidade>\` e o resultado de cada
+   rodada vai para `backup-log.txt`, na mesma pasta.
+
+Se o PC estiver desligado na hora marcada, o backup roda assim que ele ligar.
+Para parar, use `desinstalar.bat`.
+
 Rodando no próprio computador, as reservas ficam no arquivo `reservas.db`, na pasta do sistema.
