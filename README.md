@@ -80,6 +80,16 @@ O sistema já lê a porta que o Railway define (`PORT`), então não precisa de 
 
 ## Backup
 
-Todas as reservas ficam no arquivo `reservas.db`, na mesma pasta do sistema.
-Copie esse arquivo de vez em quando para um lugar seguro (pendrive, Google
-Drive etc.).
+Quem entra com a senha de administrador (`MIRAMAR_SENHA_ADMIN`) vê a aba **Backup**:
+
+- **Baixar backup**: um arquivo `.json` com todas as reservas e o histórico.
+  Guarde num lugar seguro (Google Drive, pendrive, e-mail). Recomendado: uma vez por semana.
+- **Baixar planilha (Excel)**: as reservas num `.csv` que abre no Excel, só para consulta.
+- **Restaurar**: escolha um arquivo de backup. As reservas que faltam são adicionadas;
+  nada do que já existe é apagado ou alterado. Pode restaurar o mesmo arquivo duas
+  vezes sem duplicar nada.
+
+A aba mostra quando foi o último backup e fica em vermelho se passou de 7 dias.
+Cada backup baixado ou restaurado também aparece no Histórico.
+
+Rodando no próprio computador, as reservas ficam no arquivo `reservas.db`, na pasta do sistema.

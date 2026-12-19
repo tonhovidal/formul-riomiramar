@@ -213,6 +213,22 @@ main { max-width: 860px; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
 .r-quem { font-size: .82rem; color: var(--cinza); }
 .r-botoes { display: flex; gap: 1rem; margin-top: .3rem; font-size: .9rem; }
 
+/* backup */
+.bloco-backup { margin-bottom: 1rem; }
+.bloco-backup p { line-height: 1.45; }
+.pequeno { font-size: .85rem; }
+a.botao {
+  display: inline-block;
+  text-decoration: none;
+  border-radius: 6px;
+  padding: .6rem 1.1rem;
+  background: var(--azul);
+  color: #fff;
+  font-weight: 600;
+}
+a.botao:hover { background: var(--azul-escuro); }
+a.botao.secundario { background: #fff; color: var(--azul); border: 1px solid var(--azul); }
+
 /* histórico */
 .registro .reserva-topo span { color: var(--texto); }
 .registro { border-left: 4px solid var(--borda); }

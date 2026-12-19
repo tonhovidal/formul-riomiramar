@@ -112,6 +112,7 @@
   function abrirSistema(nome, admin) {
     atendente = nome;
     $("#aba-btn-historico").hidden = !admin;
+    $("#aba-btn-backup").hidden = !admin;
     $("#nome-atendente").textContent = nome;
     $("#tela-entrada").hidden = true;
     $("#tela-app").hidden = false;
@@ -126,6 +127,8 @@
     $("#aba-nova").hidden = qual !== "nova";
     $("#aba-lista").hidden = qual !== "lista";
     $("#aba-historico").hidden = qual !== "historico";
+    $("#aba-backup").hidden = qual !== "backup";
+    if (qual === "backup") carregarBackup();
     if (qual === "lista") carregarLista();
     if (qual === "historico") carregarHistorico();
   }
@@ -531,6 +534,80 @@
   }
 
   ["#h-de", "#h-ate", "#h-quem", "#h-acao"].forEach((id) => $(id).addEventListener("change", carregarHistorico));
+
+  // ---------- backup (administrador) ----------
+
+  async function carregarBackup() {
+    const { ok, dados } = await api("GET", "/api/backup/info");
+    const info = $("#b-info");
+    if (!ok) {
+      info.textContent = dados.erro || "";
+      return;
+    }
+    const total = qtd(dados.reservas, "reserva", "reservas");
+    if (!dados.ultimo) {
+      info.textContent = `${total} no sistema. Nenhum backup foi baixado ainda.`;
+      return;
+    }
+    const dias = Math.floor((Date.now() - new Date(dados.ultimo.quando)) / 86400000);
+    const ha = dias === 0 ? "hoje" : dias === 1 ? "ontem" : `há ${dias} dias`;
+    info.textContent = `${total} no sistema. Último backup: ${ha} (${momento(dados.ultimo.quando)}), por ${dados.ultimo.quem}.`;
+    info.classList.toggle("erro", dias >= 7);
+  }
+
+  // depois de baixar, atualiza o "último backup"
+  ["#b-baixar", "#b-planilha"].forEach((id) =>
+    $(id).addEventListener("click", () => setTimeout(carregarBackup, 1500))
+  );
+
+  $("#b-arquivo").addEventListener("change", async (ev) => {
+    const arquivo = ev.target.files[0];
+    $("#b-erro").textContent = "";
+    $("#b-resultado").hidden = true;
+    if (!arquivo) return;
+
+    let backup;
+    try {
+      backup = JSON.parse(await arquivo.text());
+    } catch {
+      $("#b-erro").textContent = "Não consegui ler esse arquivo. Escolha o arquivo .json baixado em \"Baixar backup\".";
+      ev.target.value = "";
+      return;
+    }
+    if (backup.sistema !== "reservas-miramar" || !Array.isArray(backup.reservas)) {
+      $("#b-erro").textContent = "Esse arquivo não é um backup do sistema de reservas.";
+      ev.target.value = "";
+      return;
+    }
+
+    const de = backup.unidade ? `Miramar ${backup.unidade}` : "Miramar";
+    const quando = backup.gerado_em ? momento(backup.gerado_em) : "data desconhecida";
+    const aviso =
+      `Backup do ${de}, feito em ${quando}, com ${qtd(backup.reservas.length, "reserva", "reservas")}.\n\n` +
+      "As reservas que faltam aqui serão adicionadas. Nada do que já existe será apagado. Continuar?";
+    if (!confirm(aviso)) {
+      ev.target.value = "";
+      return;
+    }
+
+    const { ok, dados } = await api("POST", "/api/backup/restaurar", backup);
+    ev.target.value = "";
+    if (!ok) {
+      $("#b-erro").textContent = dados.erro || "Não deu para restaurar. Tente de novo.";
+      return;
+    }
+    const partes = [`${qtd(dados.novas, "reserva adicionada", "reservas adicionadas")}.`];
+    if (dados.repetidas)
+      partes.push(dados.repetidas === 1 ? "1 já existia e ficou como estava."
+        : `${dados.repetidas} já existiam e ficaram como estavam.`);
+    if (dados.invalidas)
+      partes.push(dados.invalidas === 1 ? "1 estava incompleta e foi ignorada."
+        : `${dados.invalidas} estavam incompletas e foram ignoradas.`);
+    const res = $("#b-resultado");
+    res.textContent = "Pronto! " + partes.join(" ");
+    res.hidden = false;
+    carregarBackup();
+  });
 
   // ao abrir a lista pela primeira vez, mostra as próximas reservas
   filtroDe.value = iso(hoje());

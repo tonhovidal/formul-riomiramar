@@ -23,7 +23,7 @@ import re
 import secrets
 import sqlite3
 import threading
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -188,7 +188,13 @@ class Handler(BaseHTTPRequestHandler):
         if "application/json" not in self.headers.get("Content-Type", ""):
             return None
         tamanho = int(self.headers.get("Content-Length") or 0)
-        if tamanho > 100_000:
+        # a restauração de backup pode mandar arquivos grandes; o resto é pequeno
+        limite = 100_000
+        if urlparse(self.path).path == "/api/backup/restaurar":
+            s = self.sessao()
+            if s and s["admin"]:
+                limite = 50_000_000
+        if tamanho > limite:
             return None
         try:
             return json.loads(self.rfile.read(tamanho) or b"{}")
@@ -257,6 +263,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.responder(403, {"erro": "Só o administrador vê o histórico."})
             return self.historico(parse_qs(url.query))
 
+        if url.path in ("/api/backup", "/api/backup/planilha", "/api/backup/info"):
+            s = self.sessao()
+            if not s or not s["admin"]:
+                return self.responder(403, {"erro": "Só o administrador mexe no backup."})
+            if url.path == "/api/backup/info":
+                return self.backup_info()
+            return self.backup_baixar(s["nome"], planilha=url.path.endswith("planilha"))
+
         if url.path == "/api/reservas":
             if not self.usuario():
                 return self.responder(401, {"erro": "Entre com seu nome primeiro."})
@@ -274,6 +288,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.entrar(dados)
         if caminho == "/api/sair":
             return self.sair()
+
+        if caminho == "/api/backup/restaurar":
+            s = self.sessao()
+            if not s or not s["admin"]:
+                return self.responder(403, {"erro": "Só o administrador mexe no backup."})
+            return self.backup_restaurar(s["nome"], dados)
 
         nome = self.usuario()
         if not nome:
@@ -397,6 +417,130 @@ class Handler(BaseHTTPRequestHandler):
             pessoas = [l[0] for l in con.execute(
                 "SELECT DISTINCT quem FROM historico ORDER BY quem COLLATE NOCASE")]
         return self.responder(200, {"historico": linhas, "pessoas": pessoas})
+
+    # ---------- backup (só administrador) ----------
+
+    def backup_info(self):
+        with conectar() as con:
+            ultimo = con.execute(
+                "SELECT quando, quem FROM historico WHERE acao = 'baixou o backup' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            total = con.execute("SELECT COUNT(*) FROM reservas").fetchone()[0]
+        return self.responder(200, {"ultimo": dict(ultimo) if ultimo else None, "reservas": total})
+
+    def backup_baixar(self, nome, planilha):
+        with trava, conectar() as con:
+            reservas = [como_dict(l) for l in con.execute("SELECT * FROM reservas ORDER BY data, id")]
+            historico = [dict(l) for l in con.execute("SELECT * FROM historico ORDER BY id")]
+            registrar(con, nome, "baixou a planilha" if planilha else "baixou o backup", self.origem())
+
+        unidade = re.sub(r"[^a-z0-9]+", "-", ("miramar " + UNIDADE).lower()).strip("-")
+        dia = datetime.now().strftime("%Y-%m-%d")
+
+        if planilha:
+            # ; e BOM para o Excel em português abrir certinho
+            def cel(v):
+                v = "" if v is None else str(v)
+                if v[:1] in ("=", "+", "-", "@"):
+                    v = "'" + v  # evita que o Excel trate o texto como fórmula
+                return '"' + v.replace('"', '""') + '"'
+
+            def hora(iso):  # horário de Brasília, como aparece no sistema
+                if not iso:
+                    return ""
+                try:
+                    return (datetime.fromisoformat(iso) - timedelta(hours=3)).strftime("%d/%m/%Y %H:%M")
+                except ValueError:
+                    return iso
+
+            cab = ["Cliente", "Data", "Pessoas", "Telefone", "Preferência de local", "Jacuzzi",
+                   "Registrada por", "Registrada em", "Alterada por", "Alterada em"]
+            linhas = [";".join(cel(c) for c in cab)]
+            for r in reservas:
+                d = date.fromisoformat(r["data"]).strftime("%d/%m/%Y")
+                linhas.append(";".join(cel(v) for v in (
+                    r["cliente"], d, r["pessoas"], r["telefone"], r["local"],
+                    "sim" if r["jacuzzi"] else "não", r["registrado_por"], hora(r["registrado_em"]),
+                    r["alterado_por"], hora(r["alterado_em"]))))
+            corpo = ("\ufeff" + "\r\n".join(linhas)).encode("utf-8")
+            tipo, nome_arquivo = "text/csv; charset=utf-8", f"reservas-{unidade}-{dia}.csv"
+        else:
+            corpo = json.dumps({
+                "sistema": "reservas-miramar",
+                "versao": 1,
+                "unidade": UNIDADE,
+                "gerado_em": agora(),
+                "reservas": reservas,
+                "historico": historico,
+            }, ensure_ascii=False, indent=1).encode("utf-8")
+            tipo, nome_arquivo = "application/json", f"backup-{unidade}-{dia}.json"
+
+        self.send_response(200)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Disposition", f'attachment; filename="{nome_arquivo}"')
+        self.send_header("Content-Length", str(len(corpo)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def backup_restaurar(self, nome, dados):
+        """Junta o backup ao que já existe: só adiciona o que falta, nunca apaga nem altera."""
+        if dados.get("sistema") != "reservas-miramar" or not isinstance(dados.get("reservas"), list):
+            return self.responder(422, {"erro": "Esse arquivo não é um backup do sistema de reservas."})
+
+        novas = repetidas = invalidas = hist_novos = 0
+        with trava, conectar() as con:
+            for r in dados["reservas"]:
+                if not isinstance(r, dict):
+                    invalidas += 1
+                    continue
+                reserva, erros = validar(r)
+                registrado_por = str(r.get("registrado_por") or "").strip()[:60]
+                registrado_em = str(r.get("registrado_em") or "").strip()[:40]
+                if erros or not registrado_por or not registrado_em:
+                    invalidas += 1
+                    continue
+                ja = con.execute(
+                    """SELECT 1 FROM reservas WHERE cliente = ? AND data = ? AND telefone = ?
+                       AND registrado_em = ?""",
+                    (reserva["cliente"], reserva["data"], reserva["telefone"], registrado_em),
+                ).fetchone()
+                if ja:
+                    repetidas += 1
+                    continue
+                reserva.update(
+                    registrado_por=registrado_por, registrado_em=registrado_em,
+                    alterado_por=(str(r.get("alterado_por"))[:60] if r.get("alterado_por") else None),
+                    alterado_em=(str(r.get("alterado_em"))[:40] if r.get("alterado_em") else None),
+                )
+                con.execute(
+                    """INSERT INTO reservas (cliente, data, pessoas, local, telefone, jacuzzi,
+                           registrado_por, registrado_em, alterado_por, alterado_em)
+                       VALUES (:cliente, :data, :pessoas, :local, :telefone, :jacuzzi,
+                               :registrado_por, :registrado_em, :alterado_por, :alterado_em)""",
+                    reserva,
+                )
+                novas += 1
+
+            for h in dados.get("historico") or []:
+                if not isinstance(h, dict) or not h.get("quando") or not h.get("quem") or not h.get("acao"):
+                    continue
+                campos = [str(h.get(k))[:20000] if h.get(k) is not None else None
+                          for k in ("quando", "quem", "acao", "reserva_id", "antes", "depois", "ip", "aparelho")]
+                ja = con.execute(
+                    "SELECT 1 FROM historico WHERE quando = ? AND quem = ? AND acao = ? AND reserva_id IS ?",
+                    campos[:4],
+                ).fetchone()
+                if not ja:
+                    con.execute(
+                        """INSERT INTO historico (quando, quem, acao, reserva_id, antes, depois, ip, aparelho)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", campos)
+                    hist_novos += 1
+
+            registrar(con, nome, f"restaurou um backup ({novas} reservas adicionadas)", self.origem())
+
+        return self.responder(200, {"novas": novas, "repetidas": repetidas,
+                                    "invalidas": invalidas, "historico": hist_novos})
 
     def sair(self):
         tok = self.token()

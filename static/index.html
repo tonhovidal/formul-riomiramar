@@ -36,6 +36,7 @@
         <button class="aba ativa" data-aba="nova">Nova reserva</button>
         <button class="aba" data-aba="lista">Reservas</button>
         <button class="aba" data-aba="historico" id="aba-btn-historico" hidden>Histórico</button>
+        <button class="aba" data-aba="backup" id="aba-btn-backup" hidden>Backup</button>
       </nav>
       <div class="quem">
         <span>Atendendo: <strong id="nome-atendente"></strong></span>
@@ -149,6 +150,30 @@
         </div>
         <p class="resumo" id="h-resumo"></p>
         <div id="historico"></div>
+      </section>
+
+      <!-- Backup (só administrador) -->
+      <section id="aba-backup" hidden>
+        <div class="cartao bloco-backup">
+          <h2>Guardar uma cópia</h2>
+          <p class="sutil" id="b-info"></p>
+          <p>O <strong>backup</strong> leva todas as reservas e o histórico. Guarde o arquivo num lugar seguro (Google Drive, pendrive, e-mail). Se um dia os dados sumirem, é com ele que você restaura.</p>
+          <div class="acoes">
+            <a class="botao" href="/api/backup" id="b-baixar">Baixar backup</a>
+            <a class="botao secundario" href="/api/backup/planilha" id="b-planilha">Baixar planilha (Excel)</a>
+          </div>
+          <p class="sutil pequeno">A planilha serve só para consultar ou imprimir. Para restaurar, use o arquivo de backup.</p>
+        </div>
+
+        <div class="cartao bloco-backup">
+          <h2>Restaurar um backup</h2>
+          <p>Escolha um arquivo de backup (<code>.json</code>). As reservas que estiverem nele e não existirem aqui são adicionadas. <strong>Nada do que já está no sistema é apagado ou alterado.</strong></p>
+          <label>Arquivo de backup
+            <input type="file" id="b-arquivo" accept=".json,application/json">
+          </label>
+          <p class="erro" id="b-erro"></p>
+          <div id="b-resultado" class="aviso" hidden></div>
+        </div>
       </section>
     </main>
   </div>
