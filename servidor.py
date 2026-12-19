@@ -9,6 +9,7 @@ Para rodar:
 
 Variáveis opcionais:
     MIRAMAR_SENHA   senha da equipe (sem ela, basta informar o nome para entrar)
+    MIRAMAR_UNIDADE nome da unidade mostrado na tela (ex.: Genipabu)
     MIRAMAR_PORTA   porta do servidor (padrão: PORT, se existir, ou 8000)
     MIRAMAR_BANCO   caminho do arquivo do banco (padrão: reservas.db nesta pasta)
 """
@@ -30,6 +31,7 @@ PASTA = Path(__file__).resolve().parent
 PASTA_STATIC = PASTA / "static"
 BANCO = Path(os.environ.get("MIRAMAR_BANCO", PASTA / "reservas.db"))
 SENHA = os.environ.get("MIRAMAR_SENHA", "")
+UNIDADE = os.environ.get("MIRAMAR_UNIDADE", "").strip()
 PORTA = int(os.environ.get("MIRAMAR_PORTA") or os.environ.get("PORT") or "8000")
 COOKIE = "miramar_sessao"
 
@@ -204,7 +206,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.arquivo(url.path[len("/static/"):])
 
         if url.path == "/api/eu":
-            return self.responder(200, {"nome": self.usuario(), "pede_senha": bool(SENHA)})
+            return self.responder(200, {"nome": self.usuario(), "pede_senha": bool(SENHA), "unidade": UNIDADE})
 
         if url.path == "/api/reservas":
             if not self.usuario():
@@ -361,7 +363,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     preparar_banco()
     servidor = ThreadingHTTPServer(("0.0.0.0", PORTA), Handler)
-    print(f"Reservas Miramar rodando em http://localhost:{PORTA}")
+    print(f"Reservas Miramar{' ' + UNIDADE if UNIDADE else ''} rodando em http://localhost:{PORTA}")
     if not SENHA:
         print("Aviso: sem MIRAMAR_SENHA definida, qualquer pessoa na rede consegue entrar só com o nome.")
     try:

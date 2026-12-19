@@ -14,6 +14,7 @@
     <img src="/static/logo.png" alt="Restaurante Miramar" class="logo-grande">
     <form id="form-entrada" class="cartao" novalidate>
       <h1>Reservas</h1>
+      <p class="unidade" data-unidade hidden></p>
       <p class="sutil">Coloque seu nome. Ele vai aparecer nas reservas que você registrar.</p>
       <label>Seu nome
         <input name="nome" autocomplete="name" required>
@@ -30,6 +31,7 @@
   <div id="tela-app" hidden>
     <header class="topo">
       <img src="/static/logo.png" alt="" class="logo-pequena">
+      <span class="unidade-topo" data-unidade hidden></span>
       <nav>
         <button class="aba ativa" data-aba="nova">Nova reserva</button>
         <button class="aba" data-aba="lista">Reservas</button>

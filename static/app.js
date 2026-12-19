@@ -61,6 +61,13 @@
   async function iniciar() {
     const { dados } = await api("GET", "/api/eu");
     $("#campo-senha").hidden = !dados.pede_senha;
+    if (dados.unidade) {
+      document.title = `Reservas · Miramar ${dados.unidade}`;
+      $$("[data-unidade]").forEach((el) => {
+        el.textContent = `Miramar ${dados.unidade}`;
+        el.hidden = false;
+      });
+    }
     if (dados.nome) {
       abrirSistema(dados.nome);
     } else {

@@ -49,7 +49,17 @@ No Windows (PowerShell):
 $env:MIRAMAR_SENHA="suasenha"; python servidor.py
 ```
 
-Outra opção é `MIRAMAR_PORTA` para trocar a porta (padrão 8000).
+Outras opções:
+
+- `MIRAMAR_UNIDADE`: nome da unidade que aparece na tela (ex.: `Genipabu` mostra "Miramar Genipabu").
+- `MIRAMAR_PORTA`: troca a porta (padrão 8000).
+
+## Mais de uma unidade
+
+Cada unidade roda como um serviço separado, com o mesmo código, mas com
+disco, senha e endereço próprios. As reservas de uma unidade nunca aparecem
+na outra. No Railway, repita os passos abaixo num serviço novo e acrescente
+a variável `MIRAMAR_UNIDADE` com o nome da unidade.
 
 ## Colocar na internet (Railway)
 
