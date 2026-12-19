@@ -73,7 +73,7 @@
       });
     }
     if (dados.nome) {
-      abrirSistema(dados.nome);
+      abrirSistema(dados.nome, dados.admin);
     } else {
       mostrarEntrada();
     }
@@ -98,7 +98,7 @@
     }
     f.senha.value = "";
     $("#erro-entrada").textContent = "";
-    abrirSistema(dados.nome);
+    abrirSistema(dados.nome, dados.admin);
   });
 
   $("#btn-sair").addEventListener("click", async () => {
@@ -109,8 +109,9 @@
     mostrarEntrada();
   });
 
-  function abrirSistema(nome) {
+  function abrirSistema(nome, admin) {
     atendente = nome;
+    $("#aba-btn-historico").hidden = !admin;
     $("#nome-atendente").textContent = nome;
     $("#tela-entrada").hidden = true;
     $("#tela-app").hidden = false;
@@ -124,7 +125,9 @@
     $$(".aba").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === qual));
     $("#aba-nova").hidden = qual !== "nova";
     $("#aba-lista").hidden = qual !== "lista";
+    $("#aba-historico").hidden = qual !== "historico";
     if (qual === "lista") carregarLista();
+    if (qual === "historico") carregarHistorico();
   }
 
   $$(".aba").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba)));
@@ -425,6 +428,109 @@
     const { ok } = await api("DELETE", `/api/reservas/${r.id}`);
     if (ok) carregarLista();
   }
+
+  // ---------- histórico (administrador) ----------
+
+  const CAMPOS = {
+    cliente: "Cliente",
+    data: "Data",
+    pessoas: "Pessoas",
+    telefone: "Telefone",
+    local: "Preferência de local",
+    jacuzzi: "Jacuzzi",
+  };
+
+  const valorCampo = (campo, v) =>
+    campo === "data" ? dataCurta(v) : campo === "jacuzzi" ? (v ? "sim" : "não") : String(v);
+
+  function aparelho(ua) {
+    if (!ua) return "";
+    const so = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android"
+      : /Windows/.test(ua) ? "Windows" : /Mac OS/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+    const nav = /Edg\//.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet"
+      : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "";
+    return [so, nav].filter(Boolean).join(" · ");
+  }
+
+  function linhaHistorico(h) {
+    const el = document.createElement("article");
+    el.className = "reserva registro " + h.acao.split(" ")[0];
+
+    const topo = document.createElement("div");
+    topo.className = "reserva-topo";
+    const quem = document.createElement("strong");
+    quem.textContent = h.quem;
+    const oque = document.createElement("span");
+    const r = h.antes || h.depois;
+    oque.textContent = r ? `${h.acao} a reserva de ${r.cliente} (${dataCurta(r.data)})` : h.acao;
+    topo.append(quem, oque);
+
+    const quando = document.createElement("p");
+    quando.className = "r-quem";
+    const extra = [aparelho(h.aparelho), h.ip ? `IP ${h.ip}` : ""].filter(Boolean).join(" · ");
+    quando.textContent = momento(h.quando) + (extra ? ` · ${extra}` : "");
+    el.append(topo, quando);
+
+    // o que tinha na reserva (apagada/criada) ou o que mudou (alterada)
+    const det = document.createElement("ul");
+    det.className = "detalhes";
+    for (const [campo, rotulo] of Object.entries(CAMPOS)) {
+      const li = document.createElement("li");
+      if (h.antes && h.depois) {
+        if (h.antes[campo] === h.depois[campo]) continue;
+        li.textContent = `${rotulo}: ${valorCampo(campo, h.antes[campo])} → ${valorCampo(campo, h.depois[campo])}`;
+      } else if (r) {
+        li.textContent = `${rotulo}: ${valorCampo(campo, r[campo])}`;
+      } else continue;
+      det.append(li);
+    }
+    if (h.antes && h.depois && !det.children.length) {
+      const li = document.createElement("li");
+      li.textContent = "Salvou sem mudar nada.";
+      det.append(li);
+    }
+    if (h.acao === "apagou" && r) {
+      const li = document.createElement("li");
+      li.textContent = `Tinha sido registrada por ${r.registrado_por} em ${momento(r.registrado_em)}.`;
+      det.append(li);
+    }
+    if (det.children.length) el.append(det);
+    return el;
+  }
+
+  async function carregarHistorico() {
+    const params = new URLSearchParams();
+    for (const [chave, id] of [["de", "#h-de"], ["ate", "#h-ate"], ["quem", "#h-quem"], ["acao", "#h-acao"]]) {
+      if ($(id).value) params.set(chave, $(id).value);
+    }
+    const { ok, dados } = await api("GET", `/api/historico?${params}`);
+    const caixa = $("#historico");
+    caixa.replaceChildren();
+    if (!ok) {
+      $("#h-resumo").textContent = dados.erro || "Não deu para carregar o histórico.";
+      return;
+    }
+    const sel = $("#h-quem");
+    const atual = sel.value;
+    sel.length = 1;
+    for (const n of dados.pessoas) sel.add(new Option(n, n));
+    sel.value = dados.pessoas.includes(atual) ? atual : "";
+
+    const n = dados.historico.length;
+    $("#h-resumo").textContent = n
+      ? `${qtd(n, "registro", "registros")}${n === 500 ? " (mostrando os 500 mais recentes)" : ""}`
+      : "";
+    if (!n) {
+      const p = document.createElement("p");
+      p.className = "vazio";
+      p.textContent = "Nada registrado com esses filtros.";
+      caixa.append(p);
+      return;
+    }
+    for (const h of dados.historico) caixa.append(linhaHistorico(h));
+  }
+
+  ["#h-de", "#h-ate", "#h-quem", "#h-acao"].forEach((id) => $(id).addEventListener("change", carregarHistorico));
 
   // ao abrir a lista pela primeira vez, mostra as próximas reservas
   filtroDe.value = iso(hoje());

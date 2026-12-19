@@ -213,6 +213,15 @@ main { max-width: 860px; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
 .r-quem { font-size: .82rem; color: var(--cinza); }
 .r-botoes { display: flex; gap: 1rem; margin-top: .3rem; font-size: .9rem; }
 
+/* histórico */
+.registro .reserva-topo span { color: var(--texto); }
+.registro { border-left: 4px solid var(--borda); }
+.registro.apagou { border-left-color: var(--erro); }
+.registro.alterou { border-left-color: var(--laranja); }
+.registro.criou { border-left-color: #2e8b57; }
+.detalhes { margin: .4rem 0 0; padding-left: 1.1rem; font-size: .9rem; color: #444; }
+.detalhes li { margin: .1rem 0; white-space: pre-line; }
+
 .vazio { text-align: center; color: var(--cinza); padding: 2rem 0; }
 
 @media (max-width: 600px) {

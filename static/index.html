@@ -35,6 +35,7 @@
       <nav>
         <button class="aba ativa" data-aba="nova">Nova reserva</button>
         <button class="aba" data-aba="lista">Reservas</button>
+        <button class="aba" data-aba="historico" id="aba-btn-historico" hidden>Histórico</button>
       </nav>
       <div class="quem">
         <span>Atendendo: <strong id="nome-atendente"></strong></span>
@@ -123,6 +124,31 @@
 
         <p class="resumo" id="resumo"></p>
         <div id="lista"></div>
+      </section>
+
+      <!-- Histórico (só administrador) -->
+      <section id="aba-historico" hidden>
+        <div class="filtros cartao">
+          <p class="sutil">Tudo o que foi feito no sistema: quem entrou, criou, alterou ou apagou reservas. Só quem entra com a senha de administrador vê esta parte.</p>
+          <div class="campos-filtro">
+            <label>Dia (de) <input type="date" id="h-de"></label>
+            <label>Dia (até) <input type="date" id="h-ate"></label>
+            <label>Quem
+              <select id="h-quem"><option value="">Qualquer pessoa</option></select>
+            </label>
+            <label>O que
+              <select id="h-acao">
+                <option value="">Tudo</option>
+                <option value="apagou">Apagou</option>
+                <option value="alterou">Alterou</option>
+                <option value="criou">Criou</option>
+                <option value="entrou">Entrou</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <p class="resumo" id="h-resumo"></p>
+        <div id="historico"></div>
       </section>
     </main>
   </div>

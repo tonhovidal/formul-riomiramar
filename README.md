@@ -51,6 +51,7 @@ $env:MIRAMAR_SENHA="suasenha"; python servidor.py
 
 Outras opções:
 
+- `MIRAMAR_SENHA_ADMIN`: senha do administrador. Quem entra com ela vê a aba **Histórico**, com tudo o que foi feito no sistema (quem entrou, criou, alterou ou apagou reservas, quando, de qual aparelho e com os dados completos da reserva apagada). Sem essa variável, ninguém vê o histórico, mas ele continua sendo gravado.
 - `MIRAMAR_UNIDADE`: nome da unidade que aparece na tela (ex.: `Genipabu` mostra "Miramar Genipabu").
 - `MIRAMAR_LOGO`: arquivo da logo dentro da pasta `static/` (ex.: `logo-genipabu.png`). Sem ela, usa `logo.png`.
 - `MIRAMAR_PORTA`: troca a porta (padrão 8000).

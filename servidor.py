@@ -9,6 +9,7 @@ Para rodar:
 
 Variáveis opcionais:
     MIRAMAR_SENHA   senha da equipe (sem ela, basta informar o nome para entrar)
+    MIRAMAR_SENHA_ADMIN  senha do administrador: quem entra com ela vê o histórico
     MIRAMAR_UNIDADE nome da unidade mostrado na tela (ex.: Genipabu)
     MIRAMAR_LOGO    arquivo da logo dentro de static/ (padrão logo.png)
     MIRAMAR_PORTA   porta do servidor (padrão: PORT, se existir, ou 8000)
@@ -32,6 +33,7 @@ PASTA = Path(__file__).resolve().parent
 PASTA_STATIC = PASTA / "static"
 BANCO = Path(os.environ.get("MIRAMAR_BANCO", PASTA / "reservas.db"))
 SENHA = os.environ.get("MIRAMAR_SENHA", "")
+SENHA_ADMIN = os.environ.get("MIRAMAR_SENHA_ADMIN", "")
 UNIDADE = os.environ.get("MIRAMAR_UNIDADE", "").strip()
 LOGO = os.environ.get("MIRAMAR_LOGO", "logo.png").strip()
 PORTA = int(os.environ.get("MIRAMAR_PORTA") or os.environ.get("PORT") or "8000")
@@ -77,8 +79,35 @@ def preparar_banco():
                 nome      TEXT NOT NULL,
                 criada_em TEXT NOT NULL
             );
+
+            -- histórico de tudo o que foi feito; só o administrador vê
+            CREATE TABLE IF NOT EXISTS historico (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                quando     TEXT NOT NULL,
+                quem       TEXT NOT NULL,
+                acao       TEXT NOT NULL,
+                reserva_id INTEGER,
+                antes      TEXT,
+                depois     TEXT,
+                ip         TEXT,
+                aparelho   TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_historico_quando ON historico (quando);
             """
         )
+        colunas = [l["name"] for l in con.execute("PRAGMA table_info(sessoes)")]
+        if "admin" not in colunas:
+            con.execute("ALTER TABLE sessoes ADD COLUMN admin INTEGER NOT NULL DEFAULT 0")
+
+
+def registrar(con, quem, acao, origem, reserva_id=None, antes=None, depois=None):
+    """Grava uma linha no histórico. Os dados da reserva vão inteiros, como estavam."""
+    paraj = lambda r: json.dumps(como_dict(r), ensure_ascii=False) if r is not None else None
+    con.execute(
+        """INSERT INTO historico (quando, quem, acao, reserva_id, antes, depois, ip, aparelho)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (agora(), quem, acao, reserva_id, paraj(antes), paraj(depois), origem[0], origem[1]),
+    )
 
 
 def agora():
@@ -177,13 +206,21 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return c[COOKIE].value if COOKIE in c else None
 
-    def usuario(self):
+    def sessao(self):
         tok = self.token()
         if not tok:
             return None
         with conectar() as con:
-            linha = con.execute("SELECT nome FROM sessoes WHERE token = ?", (tok,)).fetchone()
-        return linha["nome"] if linha else None
+            return con.execute("SELECT nome, admin FROM sessoes WHERE token = ?", (tok,)).fetchone()
+
+    def usuario(self):
+        s = self.sessao()
+        return s["nome"] if s else None
+
+    def origem(self):
+        """IP e aparelho de quem fez a ação (atrás do Railway, o IP vem no X-Forwarded-For)."""
+        ip = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.client_address[0]
+        return ip, (self.headers.get("User-Agent") or "")[:300]
 
     def arquivo(self, caminho):
         alvo = (PASTA_STATIC / caminho).resolve()
@@ -208,8 +245,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.arquivo(url.path[len("/static/"):])
 
         if url.path == "/api/eu":
-            return self.responder(200, {"nome": self.usuario(), "pede_senha": bool(SENHA), "unidade": UNIDADE,
+            s = self.sessao()
+            return self.responder(200, {"nome": s["nome"] if s else None,
+                                        "admin": bool(s and s["admin"]),
+                                        "pede_senha": bool(SENHA or SENHA_ADMIN), "unidade": UNIDADE,
                                         "logo": f"/static/{LOGO}"})
+
+        if url.path == "/api/historico":
+            s = self.sessao()
+            if not s or not s["admin"]:
+                return self.responder(403, {"erro": "Só o administrador vê o histórico."})
+            return self.historico(parse_qs(url.query))
 
         if url.path == "/api/reservas":
             if not self.usuario():
@@ -247,6 +293,7 @@ class Handler(BaseHTTPRequestHandler):
                     reserva,
                 )
                 linha = con.execute("SELECT * FROM reservas WHERE id = ?", (cur.lastrowid,)).fetchone()
+                registrar(con, nome, "criou", self.origem(), linha["id"], depois=linha)
             return self.responder(201, como_dict(linha))
 
         self.send_error(404)
@@ -267,16 +314,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.responder(422, {"erros": erros})
         reserva.update(id=int(m.group(1)), alterado_por=nome, alterado_em=agora())
         with trava, conectar() as con:
-            cur = con.execute(
+            antes = con.execute("SELECT * FROM reservas WHERE id = ?", (reserva["id"],)).fetchone()
+            if not antes:
+                return self.responder(404, {"erro": "Essa reserva não existe mais."})
+            con.execute(
                 """UPDATE reservas SET cliente = :cliente, data = :data, pessoas = :pessoas,
                        local = :local, telefone = :telefone, jacuzzi = :jacuzzi,
                        alterado_por = :alterado_por, alterado_em = :alterado_em
                    WHERE id = :id""",
                 reserva,
             )
-            if cur.rowcount == 0:
-                return self.responder(404, {"erro": "Essa reserva não existe mais."})
             linha = con.execute("SELECT * FROM reservas WHERE id = ?", (reserva["id"],)).fetchone()
+            registrar(con, nome, "alterou", self.origem(), linha["id"], antes=antes, depois=linha)
         return self.responder(200, como_dict(linha))
 
     def do_DELETE(self):
@@ -287,8 +336,10 @@ class Handler(BaseHTTPRequestHandler):
         if not nome:
             return self.responder(401, {"erro": "Sua sessão expirou. Entre de novo."})
         with trava, conectar() as con:
-            linha = con.execute("SELECT cliente, data FROM reservas WHERE id = ?", (m.group(1),)).fetchone()
+            linha = con.execute("SELECT * FROM reservas WHERE id = ?", (m.group(1),)).fetchone()
             con.execute("DELETE FROM reservas WHERE id = ?", (m.group(1),))
+            if linha:
+                registrar(con, nome, "apagou", self.origem(), linha["id"], antes=linha)
         if linha:
             print(f"Reserva {m.group(1)} ({linha['cliente']}, {linha['data']}) apagada por {nome}")
         return self.responder(200, {"ok": True})
@@ -299,13 +350,53 @@ class Handler(BaseHTTPRequestHandler):
         nome = " ".join(str(dados.get("nome", "")).split())[:60]
         if not nome:
             return self.responder(422, {"erro": "Diga seu nome para a gente saber quem registrou."})
-        if SENHA and not hmac.compare_digest(str(dados.get("senha", "")).encode(), SENHA.encode()):
+        senha = str(dados.get("senha", "")).encode()
+        admin = bool(SENHA_ADMIN) and hmac.compare_digest(senha, SENHA_ADMIN.encode())
+        if not admin and SENHA and not hmac.compare_digest(senha, SENHA.encode()):
             return self.responder(403, {"erro": "Senha errada."})
         tok = secrets.token_urlsafe(32)
         with trava, conectar() as con:
-            con.execute("INSERT INTO sessoes (token, nome, criada_em) VALUES (?, ?, ?)", (tok, nome, agora()))
+            con.execute("INSERT INTO sessoes (token, nome, criada_em, admin) VALUES (?, ?, ?, ?)",
+                        (tok, nome, agora(), int(admin)))
+            registrar(con, nome, "entrou como administrador" if admin else "entrou", self.origem())
         biscoito = f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={60 * 60 * 24 * 30}"
-        return self.responder(200, {"nome": nome}, {"Set-Cookie": biscoito})
+        return self.responder(200, {"nome": nome, "admin": admin}, {"Set-Cookie": biscoito})
+
+    def historico(self, q):
+        def param(nome):
+            return (q.get(nome) or [""])[0].strip()
+
+        filtros, valores = [], []
+        # o filtro de dia compara a data no fuso de Brasília (UTC-3)
+        for valor, sinal in ((param("de"), ">="), (param("ate"), "<=")):
+            if valor:
+                try:
+                    date.fromisoformat(valor)
+                except ValueError:
+                    return self.responder(400, {"erro": "Data do filtro inválida."})
+                filtros.append(f"date(quando, '-3 hours') {sinal} ?")
+                valores.append(valor)
+        if param("quem"):
+            filtros.append("quem = ?")
+            valores.append(param("quem"))
+        if param("acao"):
+            filtros.append("acao LIKE ?")
+            valores.append(param("acao") + "%")
+
+        sql = "SELECT * FROM historico"
+        if filtros:
+            sql += " WHERE " + " AND ".join(filtros)
+        sql += " ORDER BY id DESC LIMIT 500"
+        with conectar() as con:
+            linhas = []
+            for l in con.execute(sql, valores):
+                r = dict(l)
+                r["antes"] = json.loads(r["antes"]) if r["antes"] else None
+                r["depois"] = json.loads(r["depois"]) if r["depois"] else None
+                linhas.append(r)
+            pessoas = [l[0] for l in con.execute(
+                "SELECT DISTINCT quem FROM historico ORDER BY quem COLLATE NOCASE")]
+        return self.responder(200, {"historico": linhas, "pessoas": pessoas})
 
     def sair(self):
         tok = self.token()
