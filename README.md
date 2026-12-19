@@ -52,6 +52,7 @@ $env:MIRAMAR_SENHA="suasenha"; python servidor.py
 Outras opções:
 
 - `MIRAMAR_UNIDADE`: nome da unidade que aparece na tela (ex.: `Genipabu` mostra "Miramar Genipabu").
+- `MIRAMAR_LOGO`: arquivo da logo dentro da pasta `static/` (ex.: `logo-genipabu.png`). Sem ela, usa `logo.png`.
 - `MIRAMAR_PORTA`: troca a porta (padrão 8000).
 
 ## Mais de uma unidade

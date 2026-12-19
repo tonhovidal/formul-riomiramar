@@ -61,6 +61,10 @@
   async function iniciar() {
     const { dados } = await api("GET", "/api/eu");
     $("#campo-senha").hidden = !dados.pede_senha;
+    if (dados.logo) {
+      $$("img.logo-grande, img.logo-pequena").forEach((img) => (img.src = dados.logo));
+      $("link[rel=icon]").href = dados.logo;
+    }
     if (dados.unidade) {
       document.title = `Reservas · Miramar ${dados.unidade}`;
       $$("[data-unidade]").forEach((el) => {
